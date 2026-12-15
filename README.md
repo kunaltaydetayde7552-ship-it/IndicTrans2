@@ -136,6 +136,59 @@ The ``prepare_data_joint_finetuning.sh`` and ``prepare_data_joint_training.sh`` 
 1. To install the sentencepiece command line utility, please follow the instructions [here](https://github.com/google/sentencepiece?tab=readme-ov-file#build-and-install-sentencepiece-command-line-tools-from-c-source).
 2. Please check if GNU parallel is installed, if not please install the same or alternatively in case of installation issues, remove ``parallel --pipe --keep-order`` from the respective training / finetuning script as well as ``apply_sentence_piece.sh``.
 
+### Quick start: Hindi to English
+
+For a minimal Hindi-to-English example, use the Hugging Face checkpoint and the
+IndicTransToolkit tokenizer. The distilled checkpoint uses less memory; replace
+the model name below with ``ai4bharat/indictrans2-indic-en-dist-200M`` when
+needed.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install --upgrade pip
+python3 -m pip install torch transformers accelerate sentencepiece sacremoses \
+  mosestokenizer nltk indic-nlp-library
+python3 -m pip install git+https://github.com/VarunGumma/IndicTransToolkit.git
+```
+
+Save the following as ``translate_hi_en.py`` in the repository root and run it
+with ``python3 translate_hi_en.py``. The first run downloads the model from
+Hugging Face and caches it locally.
+
+```python
+import torch
+from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
+from IndicTransToolkit.processor import IndicProcessor
+
+checkpoint = "ai4bharat/indictrans2-indic-en-1B"
+src_lang, tgt_lang = "hin_Deva", "eng_Latn"
+sentences = ["मुझे यह मॉडल चलाना सीखना है।"]
+
+tokenizer = AutoTokenizer.from_pretrained(checkpoint, trust_remote_code=True)
+model = AutoModelForSeq2SeqLM.from_pretrained(
+    checkpoint, trust_remote_code=True, low_cpu_mem_usage=True
+).to("cuda" if torch.cuda.is_available() else "cpu")
+device = next(model.parameters()).device
+processor = IndicProcessor(inference=True)
+
+batch = processor.preprocess_batch(sentences, src_lang=src_lang, tgt_lang=tgt_lang)
+inputs = tokenizer(
+    batch, truncation=True, padding="longest", return_tensors="pt"
+).to(device)
+with torch.no_grad():
+    generated = model.generate(**inputs, num_beams=5, max_length=256)
+translations = tokenizer.batch_decode(generated, skip_special_tokens=True)
+translations = processor.postprocess_batch(translations, lang=tgt_lang)
+for source, translation in zip(sentences, translations):
+    print(f"HI: {source}\nEN: {translation}")
+```
+
+Use ``hin_Deva`` for Hindi and ``eng_Latn`` for English. For multiple inputs,
+add sentences to the list; the same batch is translated in one call. GPU
+acceleration is used automatically when CUDA is available, otherwise the
+example runs on CPU and may require more time and memory.
+
 
 ## Data
 
